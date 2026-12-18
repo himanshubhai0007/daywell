@@ -164,7 +164,7 @@ button{cursor:pointer}
   <input id="auth-password" type="password" placeholder="Password" autocomplete="current-password">
   <button class="authbtn" id="btn-login" type="button">Login</button>
   <button class="authbtn secondary" id="btn-signup" type="button">Sign Up</button>
-<button class="authbtn" id="btn-google" type="button">Continue with Google</button>
+<button class="authbtn secondary" id="btn-google" type="button">Continue with Google</button>
   <button class="authbtn secondary" id="btn-logout" type="button" style="display:none">Logout</button>
   <span class="authstatus" id="auth-status">Checking account...</span>
 </section>
@@ -254,7 +254,8 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
 const supabase = createClient(
   'https://ylgffsvgardqvgsqodoo.supabase.co',
-  'sb_publishable_3pHVvPCCUDMnGxLfmJRrUg_c-IzLu_-'
+  'sb_publishable_3pHVvPCCUDMnGxLfmJRrUg_c-IzLu_-',
+  { auth: { detectSessionInUrl: true, persistSession: true, autoRefreshToken: true } }
 );
 
 const $=id=>document.getElementById(id), today=new Date();
@@ -439,7 +440,7 @@ $('btn-google').onclick=async()=>{
   $('auth-status').textContent='Google sign-in khul raha hai…';
   const {error}=await supabase.auth.signInWithOAuth({
     provider:'google',
-    options:{redirectTo:window.location.origin}
+    options:{redirectTo:'https://himanshubhai0007.github.io/daywell/'}
   });
   if(error){
     $('auth-status').textContent='Google sign-in fail hua';
@@ -451,10 +452,10 @@ $('btn-logout').onclick=async()=>{
   await supabase.auth.signOut();
 };
 
-supabase.auth.onAuthStateChange(async(_event,session)=>{
+supabase.auth.onAuthStateChange((_event,session)=>{
   currentUser=session?.user||null;
   updateAuthUI();
-  await load();
+  void load();
 });
 
 $('wateradd').onclick=()=>{const k='daywell-water-'+dateEl.value;localStorage.setItem(k,String(Number(localStorage.getItem(k)||0)+1));render()};
