@@ -24,6 +24,63 @@
 .dark .empty{color:#a0a89e}
 .dark .empty b{color:#d8dfd5}
 *{box-sizing:border-box}
+  <script type="module">
+  import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+
+  const supabase = createClient(
+    'https://ylgffsvgardqvgsqodoo.supabase.co',
+    'sb_publishable_3pHVvPCCUDMnGxLfmJRrUg_c-IzLu_-'
+  );
+
+  window.daywellCloud = {
+    async signUp(email, password) {
+      return await supabase.auth.signUp({ email, password });
+    },
+    async signIn(email, password) {
+      return await supabase.auth.signInWithPassword({ email, password });
+    },
+    async signOut() {
+      return await supabase.auth.signOut();
+    },
+    async getUser() {
+      const { data } = await supabase.auth.getUser();
+      return data.user;
+    },
+    async fetchTasks() {
+      const { data, error } = await supabase
+        .from('tasks')
+        .select('*')
+        .order('updated_at', { ascending: false });
+      if (error) throw error;
+      return data;
+    },
+    async addTask(title) {
+      const user = await this.getUser();
+      if (!user) throw new Error('Pehle login karo');
+      const { data, error } = await supabase
+        .from('tasks')
+        .insert({ title, user_id: user.id, completed: false })
+        .select()
+        .single();
+      if (error) throw error;
+      return data;
+    },
+    async toggleTask(id, completed) {
+      const { error } = await supabase
+        .from('tasks')
+        .update({ completed, updated_at: new Date().toISOString() })
+        .eq('id', id);
+      if (error) throw error;
+    },
+    async deleteTask(id) {
+      const { error } = await supabase
+        .from('tasks')
+        .delete()
+        .eq('id', id);
+      if (error) throw error;
+    }
+  };
+</script>
 body{margin:0;padding-top:env(safe-area-inset-top);padding-right:env(safe-area-inset-right);padding-bottom:env(safe-area-inset-bottom);padding-left:env(safe-area-inset-left);background:var(--bg);color:var(--ink);font:14px 'DM Sans',sans-serif}
 button,input{font:inherit}
 button{cursor:pointer}
