@@ -164,6 +164,7 @@ button{cursor:pointer}
   <input id="auth-password" type="password" placeholder="Password" autocomplete="current-password">
   <button class="authbtn" id="btn-login" type="button">Login</button>
   <button class="authbtn secondary" id="btn-signup" type="button">Sign Up</button>
+<button class="authbtn" id="btn-google" type="button">Continue with Google</button>
   <button class="authbtn secondary" id="btn-logout" type="button" style="display:none">Logout</button>
   <span class="authstatus" id="auth-status">Checking account...</span>
 </section>
@@ -283,6 +284,7 @@ function updateAuthUI(){
   $('auth-password').style.display=loggedIn?'none':'inline-block';
   $('btn-login').style.display=loggedIn?'none':'inline-block';
   $('btn-signup').style.display=loggedIn?'none':'inline-block';
+  $('btn-google').style.display=loggedIn?'none':'inline-block';
   $('btn-logout').style.display=loggedIn?'inline-block':'none';
   $('auth-status').textContent=loggedIn?`Synced: ${currentUser.email}`:'Login karo taaki PC aur mobile me same tasks dikhein';
   $('avatar').textContent=loggedIn?(currentUser.email[0]||'D').toUpperCase():'D';
@@ -433,6 +435,18 @@ $('btn-login').onclick=async()=>{
   if(error)return alert(error.message);
 };
 
+$('btn-google').onclick=async()=>{
+  $('auth-status').textContent='Google sign-in khul raha hai…';
+  const {error}=await supabase.auth.signInWithOAuth({
+    provider:'google',
+    options:{redirectTo:window.location.origin}
+  });
+  if(error){
+    $('auth-status').textContent='Google sign-in fail hua';
+    alert('Google login error: '+error.message);
+  }
+};
+
 $('btn-logout').onclick=async()=>{
   await supabase.auth.signOut();
 };
@@ -503,3 +517,4 @@ setInterval(updateClock,1000);
 </script>
 </body>
 </html>
+
