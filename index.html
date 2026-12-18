@@ -287,7 +287,7 @@ function updateAuthUI(){
   $('btn-signup').style.display=loggedIn?'none':'inline-block';
   $('btn-google').style.display=loggedIn?'none':'inline-block';
   $('btn-logout').style.display=loggedIn?'inline-block':'none';
-  $('auth-status').textContent=loggedIn?`Synced: ${currentUser.email}`:'Login karo taaki PC aur mobile me same tasks dikhein';
+  $('auth-status').textContent=loggedIn?'Synced':'Login karo taaki PC aur mobile me same tasks dikhein';
   $('avatar').textContent=loggedIn?(currentUser.email[0]||'D').toUpperCase():'D';
 }
 
@@ -518,4 +518,6 @@ setInterval(updateClock,1000);
 </script>
 </body>
 </html>
+
+
 
