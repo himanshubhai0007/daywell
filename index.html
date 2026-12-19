@@ -158,6 +158,7 @@ button{cursor:pointer}
   <div class="topright">
     <span class="hello">A little plan goes a long way.</span>
     <time id="liveclock" class="liveclock">--:--:-- --</time>
+    <button class="themebtn" id="notifybtn" type="button">Notify</button>
     <button class="themebtn" id="focusmode" type="button">Focus</button>
     <button class="themebtn" id="theme" type="button" aria-label="Toggle dark mode">☾ <span>Dark mode</span></button>
     <div class="account-wrap" id="account-wrap" style="display:none">
@@ -176,7 +177,7 @@ button{cursor:pointer}
   <input id="auth-password" type="password" placeholder="Password" autocomplete="current-password">
   <button class="authbtn" id="btn-login" type="button">Login</button>
   <button class="authbtn secondary" id="btn-signup" type="button">Sign Up</button>
-<button class="authbtn secondary" id="btn-google" type="button">Continue with Google</button>
+  <button class="authbtn secondary" id="btn-google" type="button">Continue with Google</button>
   <span class="authstatus" id="auth-status">Checking account...</span>
 </section>
 
@@ -208,7 +209,7 @@ button{cursor:pointer}
       <h2>Today's timeline</h2>
       <div class="headtools">
         <select id="filter" aria-label="Filter category">
-          <option value="all">All categories</option><option>IGNOU</option><option>CGPSC</option><option>Chess</option><option>Gym</option>
+          <option value="all">All categories</option><option>Chess</option><option>Study</option><option>Rest</option>
         </select>
         <span class="count" id="taskcount">0 planned</span>
       </div>
@@ -218,7 +219,7 @@ button{cursor:pointer}
       <button class="addbutton" id="toggle">＋   Add a task to your day</button>
       <form class="form" id="form">
         <input id="name" placeholder="What do you need to do?" maxlength="70" required>
-        <select id="category" aria-label="Category"><option>IGNOU</option><option>CGPSC</option><option>Chess</option><option>Gym</option></select>
+        <select id="category" aria-label="Category"><option>Chess</option><option>Study</option><option>Rest</option></select>
         <input id="start" type="time" aria-label="Start time" required>
         <input id="end" type="time" aria-label="End time" required>
         <div class="durationchips">
@@ -276,15 +277,110 @@ let items=[], currentUser=null, dark=localStorage.getItem('daywell-theme')==='da
 
 function esc(s) {
   return String(s).replace(/[&<>"']/g, c => ({
-    '&': '&amp;',
-    '<': '&lt;',
-    '>': '&gt;',
-    '"': '&quot;',
-    "'": '&#39;'
+    '&': '&',
+    '<': '<',
+    '>': '>',
+    '"': '"',
+    "'": '''
   })[c]);
 }
 function fmt(t){const [h,m]=(t||'09:00').split(':').map(Number);return `${h%12||12}:${String(m).padStart(2,'0')} ${h>=12?'PM':'AM'}`}
 function mins(t){const [h,m]=(t||'09:00').split(':').map(Number);return h*60+m}
+
+const ALARM_KEY='daywell-alarmed-tasks';
+function loadAlarmed(){
+  try{return new Set(JSON.parse(localStorage.getItem(ALARM_KEY)||'[]'))}catch{return new Set()}
+}
+const alarmedTasks=loadAlarmed();
+function saveAlarmed(){
+  try{localStorage.setItem(ALARM_KEY,JSON.stringify([...alarmedTasks].slice(-200)))}catch{}
+}
+
+let alarmAudio=null;
+function unlockAudio(){
+  try{
+    alarmAudio=alarmAudio||new (window.AudioContext||window.webkitAudioContext)();
+    if(alarmAudio.state==='suspended')void alarmAudio.resume();
+  }catch{}
+}
+document.addEventListener('pointerdown',unlockAudio,{once:false,passive:true});
+
+function playTaskAlarm(){
+  try{
+    unlockAudio();
+    const start=alarmAudio.currentTime;
+    [0,.35,.7,1.05].forEach(offset=>{
+      const osc=alarmAudio.createOscillator(),gain=alarmAudio.createGain();
+      osc.type='sine';osc.frequency.value=880;
+      gain.gain.setValueAtTime(.0001,start+offset);
+      gain.gain.exponentialRampToValueAtTime(.25,start+offset+.02);
+      gain.gain.exponentialRampToValueAtTime(.0001,start+offset+.24);
+      osc.connect(gain);gain.connect(alarmAudio.destination);
+      osc.start(start+offset);osc.stop(start+offset+.26);
+    });
+  }catch(e){console.warn('Task alarm could not play',e)}
+}
+
+function syncNotifyButton(){
+  const btn=$('notifybtn');
+  if(!btn)return;
+  if(!('Notification' in window)){btn.textContent='No Notify';return;}
+  if(Notification.permission==='granted')btn.textContent='Notify ✓';
+  else if(Notification.permission==='denied')btn.textContent='Notify Blocked';
+  else btn.textContent='Notify';
+}
+
+async function requestNotifyPermission(){
+  if(!('Notification' in window))return alert('Is browser mein notifications supported nahi hain.');
+  const res=await Notification.requestPermission();
+  syncNotifyButton();
+  if(res==='granted'){
+    new Notification('Daywell Alarms Enabled',{body:'Task time khatam hone par alarm aur notification aayegi.'});
+  }
+}
+$('notifybtn').onclick=requestNotifyPermission;
+syncNotifyButton();
+
+async function sendTaskNotification(task){
+  if('navigator' in window && 'vibrate' in navigator){
+    try{navigator.vibrate([300,140,300,140,400]);}catch{}
+  }
+  playTaskAlarm();
+
+  if(!('Notification' in window) || Notification.permission!=='granted')return;
+  const title=`Task complete time: ${task.name}`;
+  const body=`${task.category||'Study'} (${fmt(task.start)} – ${fmt(task.end)}) ka time ho gaya.`;
+
+  try{
+    const reg=await navigator.serviceWorker?.getRegistration();
+    if(reg && reg.showNotification){
+      await reg.showNotification(title,{
+        body,
+        icon:'./manifest.json',
+        tag:String(task.id),
+        renotify:true,
+        vibrate:[300,140,300]
+      });
+      return;
+    }
+  }catch{}
+
+  try{new Notification(title,{body,tag:String(task.id)});}catch{}
+}
+
+function checkTaskAlarms(){
+  const now=new Date(),todayKey=localDate(now);
+  if(dateEl.value!==todayKey)return;
+  const current=now.getHours()*60+now.getMinutes();
+  for(const task of items){
+    const taskKey=String(task.id)+'-'+todayKey;
+    if(!task.done && !alarmedTasks.has(taskKey) && mins(task.end)<=current){
+      alarmedTasks.add(taskKey);
+      saveAlarmed();
+      void sendTaskNotification(task);
+    }
+  }
+}
 
 function themeText(){$('theme').innerHTML=dark?'☀ <span>Light mode</span>':'☾ <span>Dark mode</span>'}
 document.body.classList.toggle('dark',dark);themeText();
@@ -337,13 +433,13 @@ function render(){
 
   items.sort((a,b)=>a.start.localeCompare(b.start));
   const filter=$('filter')?.value||'all';
-  const shown=items.filter(x=>filter==='all'||(x.category||'IGNOU')===filter);
+  const shown=items.filter(x=>filter==='all'||(x.category||'Study')===filter);
   $('list').innerHTML=shown.length?shown.map(x=>`
     <div class="task ${x.done?'done':''}">
       <button class="check" data-check="${x.id}">${x.done?'✓':''}</button>
       <div><div class="taskname">${esc(x.name)}</div><div class="taskmeta">${x.done?'Nicely done':'On your schedule'}</div></div>
       <div class="taskright">
-        <span class="tag" data-cat="${esc(x.category||'IGNOU')}"><i class="dot"></i>${esc(x.category||'IGNOU')}</span>
+        <span class="tag" data-cat="${esc(x.category||'Study')}"><i class="dot"></i>${esc(x.category||'Study')}</span>
         <div class="tasktime">${fmt(x.start)} – ${fmt(x.end)}</div>
         <button type="button" class="taskremove" data-remove-task="${x.id}" aria-label="Remove ${esc(x.name)}">×</button>
       </div>
@@ -396,7 +492,7 @@ async function importLocalTasksOnce(userId, dt){
     title:x.name,
     completed:Boolean(x.done),
     task_date:dt,
-    category:x.category||'IGNOU',
+    category:x.category||'Study',
     start_time:x.start||'09:00',
     end_time:x.end||'10:00'
   }));
@@ -426,7 +522,7 @@ async function load(){
       id:r.id,
       name:r.title,
       done:Boolean(r.completed),
-      category:r.category||'IGNOU',
+      category:r.category||'Study',
       start:r.start_time||'09:00',
       end:r.end_time||'10:00'
     }));
@@ -498,6 +594,9 @@ $('countform').onsubmit=e=>{
 $('toggle').onclick=()=>{$('form').classList.toggle('show');$('name').focus()};
 $('form').onsubmit=async e=>{
   e.preventDefault();
+  if('Notification' in window && Notification.permission==='default'){
+    await requestNotifyPermission();
+  }
   const name=$('name').value.trim(),start=$('start').value,end=$('end').value,category=$('category').value,dt=dateEl.value;
   if(!name||!start||!end||end<=start)return;
   if(!currentUser){
@@ -510,7 +609,7 @@ $('form').onsubmit=async e=>{
     .select()
     .single();
   if(error)return alert(error.message);
-  items.push({id:data.id,name:data.title,done:false,category:data.category||'IGNOU',start:data.start_time||'09:00',end:data.end_time||'10:00'});
+  items.push({id:data.id,name:data.title,done:false,category:data.category||'Study',start:data.start_time||'09:00',end:data.end_time||'10:00'});
   render();
   e.target.reset();
   e.target.classList.remove('show');
@@ -528,11 +627,13 @@ dateEl.onchange=load;
 
 function sync(){if(dateEl.value!==localDate(new Date())){dateEl.value=localDate(new Date());load()}}
 setInterval(sync,30000);
+setInterval(checkTaskAlarms,1000);
 
 const {data:{session}}=await supabase.auth.getSession();
 currentUser=session?.user||null;
 updateAuthUI();
 await load();
+checkTaskAlarms();
 
 function updateClock(){
   document.getElementById("liveclock").textContent=new Intl.DateTimeFormat("en-IN",{
@@ -544,6 +645,3 @@ setInterval(updateClock,1000);
 </script>
 </body>
 </html>
-
-
-
