@@ -297,25 +297,29 @@ function saveAlarmed(){
 }
 
 let alarmAudio=null;
-function unlockAudio(){
+function ensureAudioContext(){
   try{
-    alarmAudio=alarmAudio||new (window.AudioContext||window.webkitAudioContext)();
+    const AudioCtx=window.AudioContext||window.webkitAudioContext;
+    if(!AudioCtx)return null;
+    if(!alarmAudio)alarmAudio=new AudioCtx();
     if(alarmAudio.state==='suspended')void alarmAudio.resume();
-  }catch{}
+    return alarmAudio;
+  }catch{return null}
 }
-document.addEventListener('pointerdown',unlockAudio,{once:false,passive:true});
+document.addEventListener('pointerdown',()=>{ensureAudioContext()},{passive:true});
 
 function playTaskAlarm(){
   try{
-    unlockAudio();
-    const start=alarmAudio.currentTime;
+    const ctx=ensureAudioContext();
+    if(!ctx)return;
+    const start=ctx.currentTime;
     [0,.35,.7,1.05].forEach(offset=>{
-      const osc=alarmAudio.createOscillator(),gain=alarmAudio.createGain();
+      const osc=ctx.createOscillator(),gain=ctx.createGain();
       osc.type='sine';osc.frequency.value=880;
       gain.gain.setValueAtTime(.0001,start+offset);
       gain.gain.exponentialRampToValueAtTime(.25,start+offset+.02);
       gain.gain.exponentialRampToValueAtTime(.0001,start+offset+.24);
-      osc.connect(gain);gain.connect(alarmAudio.destination);
+      osc.connect(gain);gain.connect(ctx.destination);
       osc.start(start+offset);osc.stop(start+offset+.26);
     });
   }catch(e){console.warn('Task alarm could not play',e)}
@@ -335,14 +339,14 @@ async function requestNotifyPermission(){
   const res=await Notification.requestPermission();
   syncNotifyButton();
   if(res==='granted'){
-    new Notification('Daywell Alarms Enabled',{body:'Task time khatam hone par alarm aur notification aayegi.'});
+    try{new Notification('Daywell Alarms Enabled',{body:'Task time khatam hone par alarm aur notification aayegi.'});}catch{}
   }
 }
 $('notifybtn').onclick=requestNotifyPermission;
 syncNotifyButton();
 
 async function sendTaskNotification(task){
-  if('navigator' in window && 'vibrate' in navigator){
+  if('vibrate' in navigator){
     try{navigator.vibrate([300,140,300,140,400]);}catch{}
   }
   playTaskAlarm();
@@ -353,13 +357,12 @@ async function sendTaskNotification(task){
 
   try{
     const reg=await navigator.serviceWorker?.getRegistration();
-    if(reg && reg.showNotification){
+    if(reg?.showNotification){
       await reg.showNotification(title,{
         body,
-        icon:'./manifest.json',
         tag:String(task.id),
         renotify:true,
-        vibrate:[300,140,300]
+        data:{url:'./'}
       });
       return;
     }
@@ -625,12 +628,23 @@ document.querySelectorAll('[data-minutes]').forEach(b=>b.onclick=()=>{
 $('focusmode').onclick=()=>{document.body.classList.toggle('focusmode')};
 dateEl.onchange=load;
 
+if('serviceWorker' in navigator){
+  window.addEventListener('load',()=>{
+    navigator.serviceWorker.register('./sw.js').catch(err=>console.warn('SW register failed:',err));
+  });
+}
+
 function sync(){if(dateEl.value!==localDate(new Date())){dateEl.value=localDate(new Date());load()}}
 setInterval(sync,30000);
 setInterval(checkTaskAlarms,1000);
 
-const {data:{session}}=await supabase.auth.getSession();
-currentUser=session?.user||null;
+try{
+  const {data:{session}}=await supabase.auth.getSession();
+  currentUser=session?.user||null;
+}catch(e){
+  console.warn('Session check failed:',e);
+  currentUser=null;
+}
 updateAuthUI();
 await load();
 checkTaskAlarms();
