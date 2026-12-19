@@ -152,6 +152,13 @@ button{cursor:pointer}
 .leader-rank{font-weight:700;color:var(--green)}
 .leader-player{font-weight:600;font-size:12px;overflow:hidden;text-overflow:ellipsis}
 .leader-stat{font-size:11px;color:var(--muted);white-space:nowrap}
+.name-overlay{display:none;position:fixed;inset:0;z-index:100;background:#101713aa;place-items:center;padding:18px}
+.name-overlay.show{display:grid}
+.name-modal{width:min(100%,380px);padding:22px;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:18px;box-shadow:0 20px 60px #0005}
+.name-modal h2{font:600 22px 'Playfair Display',serif;margin:0 0 8px}
+.name-modal p{color:var(--muted);font-size:13px;line-height:1.5;margin:0 0 14px}
+.name-modal input{width:100%;padding:11px;border:1px solid var(--line);border-radius:9px;background:var(--paper);color:var(--ink)}
+.name-modal button{width:100%;margin-top:12px}
 @media(max-width:820px){.app{padding:22px 20px 40px}.stats{grid-template-columns:1fr 1fr}.layout{grid-template-columns:1fr}.side{grid-template-columns:1fr 1fr}}
 @media(max-width:540px){.app{padding:18px 14px 35px}.top{flex-wrap:nowrap;gap:6px}.topright{gap:5px;flex-wrap:nowrap}.hello{display:none}.themebtn{padding:7px 8px}.themebtn span{display:none}.liveclock{font-size:16px;white-space:nowrap}.stats{gap:9px}.progressstat{grid-column:1/-1}.side{grid-template-columns:1fr}.form{grid-template-columns:1fr 1fr}.form input:first-child,.form select{grid-column:1/-1}.examtop{margin:-8px 0 18px;padding:16px 14px;gap:8px}.examtop-name{font-size:20px;max-width:52vw}.examtop-days{font-size:15px;padding:10px 11px}.examtop:after{right:70px;font-size:115px}}
 </style>
@@ -274,6 +281,14 @@ button{cursor:pointer}
 </section>
 <div class="footer">Made for the days you want to show up for yourself.</div>
 </main>
+<div class="name-overlay" id="name-overlay" role="dialog" aria-modal="true" aria-labelledby="name-title">
+  <form class="name-modal" id="name-form">
+    <h2 id="name-title">Choose your leaderboard name</h2>
+    <p>This name will appear to other Daywell users in the daily rankings.</p>
+    <input id="display-name" maxlength="24" minlength="2" required autocomplete="nickname" placeholder="Your name">
+    <button class="authbtn" type="submit">Save name</button>
+  </form>
+</div>
 <aside class="notification-prompt" id="notification-prompt" role="dialog" aria-label="Daily notifications">
   <p>Daywell ko task alarms aur reminders ke liye notifications bhejne dein?</p>
   <div class="notification-actions"><button class="authbtn secondary" id="notification-deny" type="button">Not now</button><button class="authbtn" id="notification-allow" type="button">Allow</button></div>
@@ -455,8 +470,19 @@ button{cursor:pointer}
     const {data,error}=await supabaseClient.rpc('daywell_leaderboard');
     if(error){$('leader-note').textContent='Setup needed';$('leader-list').innerHTML='<div class="empty">Supabase leaderboard SQL abhi run nahi hua.</div>';return;}
     const rows=data||[];
-    $('leader-note').textContent=`${rows.length} players · all time`;
+    $('leader-note').textContent=`${rows.length} players · today`;
     $('leader-list').innerHTML=rows.length?rows.map((r,i)=>`<div class="leader-row ${r.is_you?'you':''}"><span class="leader-rank">${i+1}</span><span class="leader-player">${esc(r.player)}${r.is_you?' · You':''}</span><span class="leader-stat">${Number(r.completed_tasks)} tasks</span><span class="leader-stat">${Number(r.completed_hours).toFixed(1)} h</span></div>`).join(''):'<div class="empty">Abhi completed tasks nahi hain.</div>';
+  }
+
+  async function ensureDisplayName(){
+    if(!supabaseClient || !currentUser) return;
+    const {data,error}=await supabaseClient.auth.getUser();
+    if(error || !data.user) return;
+    currentUser=data.user;
+    const saved=(currentUser.user_metadata?.display_name||'').trim();
+    if(saved){$('account-email').textContent=currentUser.email||saved;return;}
+    $('name-overlay').classList.add('show');
+    $('display-name').focus();
   }
 
   function bindEvents(){
@@ -467,6 +493,17 @@ button{cursor:pointer}
     $('focus-back').addEventListener('click', () => document.body.classList.remove('focusmode'));
     $('notification-allow').addEventListener('click', requestNotify);
     $('notification-deny').addEventListener('click', () => { localStorage.setItem('daywell-notification-choice','done'); $('notification-prompt').classList.remove('show'); });
+    $('name-form').addEventListener('submit',async e=>{
+      e.preventDefault();
+      const name=$('display-name').value.trim();
+      if(name.length<2)return alert('Naam kam se kam 2 characters ka hona chahiye.');
+      const button=e.submitter;button.disabled=true;button.textContent='Saving…';
+      const {data,error}=await supabaseClient.auth.updateUser({data:{display_name:name}});
+      button.disabled=false;button.textContent='Save name';
+      if(error)return alert('Naam save nahi hua: '+error.message);
+      currentUser=data.user;$('name-overlay').classList.remove('show');
+      void loadLeaderboard();
+    });
     $('toggle').addEventListener('click', () => { $('form').classList.toggle('show'); $('name').focus(); });
     $('form').addEventListener('submit', async e => {
       e.preventDefault();
@@ -544,8 +581,9 @@ button{cursor:pointer}
     currentUser = session?.user || null;
     if(currentUser){ $('authbar').style.display='none'; $('account-wrap').style.display='block'; $('avatar').textContent=(currentUser.email[0]||'D').toUpperCase(); $('account-email').textContent=currentUser.email; }
     await load();
+    await ensureDisplayName();
     await loadLeaderboard();
-    supabaseClient.auth.onAuthStateChange((_e,s) => { currentUser = s?.user || null; $('authbar').style.display=currentUser?'none':'flex'; $('account-wrap').style.display=currentUser?'block':'none'; void load(); void loadLeaderboard(); });
+    supabaseClient.auth.onAuthStateChange((_e,s) => { currentUser = s?.user || null; $('authbar').style.display=currentUser?'none':'flex'; $('account-wrap').style.display=currentUser?'block':'none'; void load(); void ensureDisplayName().then(loadLeaderboard); });
   }).catch(() => { setStatus('Local mode'); });
 })();
 </script>
